@@ -4,7 +4,7 @@
 
 ;;; Author: Josep Bigorra <jjbigorra@gmail.com>
 ;;; Maintainer: Josep Bigorra <jjbigorra@gmail.com>
-;;; Version: 0.2.1
+;; Version: 0.2.5
 ;;; Package-Requires: ((emacs "27.1"))
 ;;; Keywords: tools, lisp, scheme, languages
 ;;; Homepage: https://jointhefreeworld.org
@@ -490,21 +490,23 @@
   "Return a sentence saying why a preflight probe that printed OUTPUT failed.\n\nA module Guile could not find is named for what it is: one of the library's own\nmodules means the checkout is not on the load path, and anything else is a\ndependency of the library, such as the fibers the runner needs."
   (let* ((lines (reverse (split-string output "\n" t)))
          (missing (seq-find #'veritas--missing-module lines)))
-    (unless missing (format "Guile could not load the Veritas CLI: %s"
-                            (or (seq-find (lambda (line) (not (string-empty-p (string-trim line))))
-                                          lines)
-                                "it said nothing at all")) (let ((module (veritas--missing-module missing)))
-                                                             (if (string-prefix-p "veritas" module)
-                                                               (format (concat "Guile cannot find the module (%s): a checkout of "
-                                                                               "the Veritas sources has to be on its load path, "
-                                                                               "through veritas-checkout or "
-                                                                               "veritas-guile-load-path")
-                                                                       module)
-                                                               (format (concat "Guile cannot find the module (%s), which the "
-                                                                               "Veritas runner needs: install it for this Guile, "
-                                                                               "or name the directory it is in with "
-                                                                               "veritas-guile-load-path")
-                                                                       module))))))
+    (if missing
+        (let ((module (veritas--missing-module missing)))
+          (if (string-prefix-p "veritas" module)
+              (format (concat "Guile cannot find the module (%s): a checkout of "
+                              "the Veritas sources has to be on its load path, "
+                              "through veritas-checkout or "
+                              "veritas-guile-load-path")
+                      module)
+              (format (concat "Guile cannot find the module (%s), which the "
+                              "Veritas runner needs: install it for this Guile, "
+                              "or name the directory it is in with "
+                              "veritas-guile-load-path")
+                      module)))
+      (format "Guile could not load the Veritas CLI: %s"
+              (or (seq-find (lambda (line) (not (string-empty-p (string-trim line))))
+                            lines)
+                  "it said nothing at all")))))
 
 (defun veritas--preflight (root command extra-env)
   "Return the reasons COMMAND cannot run Veritas in ROOT, as a list of strings.\n\nAn empty list means the run looks possible: the program is there, a checkout\nnamed through `veritas-checkout' is a checkout, and, when the command drives\nthe CLI module with Guile, that Guile can import it and everything it needs."
@@ -1374,11 +1376,23 @@
             (setf (veritas-node-output file)
                   (concat (veritas-node-output file) text "\n"))))))))
 
+(defconst veritas--stderr-status-regexp
+  "^Process .* stderr finished$"
+  "Status line Emacs writes to a `:stderr' buffer when the pipe closes.")
+
 (defun veritas--stderr-text (run)
   "Return what RUN's standard error produced, as a string."
   (let ((buffer (veritas--run-stderr-buffer run)))
     (when (buffer-live-p buffer)
-      (with-current-buffer buffer (string-trim (buffer-string))))))
+      (with-current-buffer buffer
+        (string-trim
+         (mapconcat #'identity
+                    (seq-remove
+                     (lambda (line)
+                       (string-match-p veritas--stderr-status-regexp
+                                       (string-trim line)))
+                     (split-string (buffer-string) "\n"))
+                    "\n"))))))
 
 (defun veritas--mark-unrun (node)
   "Flag NODE and its descendants as not having produced a result."

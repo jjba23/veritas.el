@@ -603,6 +603,31 @@ a fresh directory, so nothing else can be discovered next to it."
       (should (equal 0 (veritas--run-exit run)))
       (should-not (veritas--run-fatal run)))))
 
+(ert-deftest veritas-test-stderr-status-is-not-a-failure ()
+  "The status line Emacs puts in a `:stderr' buffer is not runner output."
+  (let* ((stderr (generate-new-buffer " *veritas-test-stderr*"))
+         (run (veritas--make-run
+               :id 99
+               :root (veritas-test--fixture-root)
+               :buffer (get-buffer-create " *veritas-test-report*")
+               :log-buffer (get-buffer-create " *veritas-test-log*")
+               :stderr-buffer stderr
+               :exit 0
+               :status 'running
+               :started (current-time)))
+         (veritas-show-report 'never)
+         (veritas-pop-to-report nil))
+    (unwind-protect
+        (progn
+          (with-current-buffer stderr
+            (insert "\nProcess veritas-99 stderr finished\n"))
+          (veritas--finalize run)
+          (should-not (veritas--run-fatal run))
+          (should (eq 'passed (veritas--run-status run))))
+      (dolist (buffer (list stderr (veritas--run-buffer run)
+                            (veritas--run-log-buffer run)))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
 (ert-deftest veritas-test-load-path-env-keeps-what-was-there ()
   "The run's `GUILE_LOAD_PATH' adds to what was asked for, never replaces it."
   (let ((root (veritas-test--project 'sibling)))
